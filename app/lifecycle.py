@@ -15,6 +15,20 @@ from app.models import (
 GESTATION_MIN_DAYS = 270
 GESTATION_MAX_DAYS = 295
 
+RENTAL_OUT_LOCATION_NAME = "Out on Rent"
+
+
+def get_rental_out_location():
+    """The pseudo-location a bull is moved to when picked up for a rental, so
+    it stops showing up in the herd list under whichever real field it left.
+    Created the first time it's needed."""
+    loc = Location.query.filter_by(name=RENTAL_OUT_LOCATION_NAME).first()
+    if not loc:
+        loc = Location(name=RENTAL_OUT_LOCATION_NAME, is_active=True)
+        db.session.add(loc)
+        db.session.flush()
+    return loc
+
 
 def log_location_change_seen_check(animal, new_location_id, seen_by_id, date_recorded=None, notes=None):
     """Moving an animal is itself evidence it was seen - whenever its

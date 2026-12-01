@@ -5,7 +5,7 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.forms import RentalCheckForm, RentalForm, ReturnOneBullForm
-from app.lifecycle import log_location_change_seen_check
+from app.lifecycle import get_rental_out_location, log_location_change_seen_check
 from app.models import (
     Animal, animal_sort_key, Buyer, Location, RENTAL_ACTIVE, RENTAL_BOOKED, RENTAL_CANCELLED,
     RENTAL_RETURNED, Rental, RentalCheck,
@@ -157,14 +157,14 @@ def edit_rental(rental_id):
 def view_rental(rental_id):
     rental = Rental.query.get_or_404(rental_id)
     check_form = RentalCheckForm(date_recorded=date.today())
-    check_form.location_id.choices = [(0, "-- Keep current location --")] + [
+    check_form.location_id.choices = [(0, "-- N/A for Pickup; required for Return --")] + [
         (l.id, l.display_name) for l in Location.query.filter_by(is_active=True).order_by(Location.name).all()
     ]
     return_one_form = None
     if rental.status == RENTAL_ACTIVE and len(rental.bulls) > 1:
         return_one_form = ReturnOneBullForm(date_recorded=date.today())
         return_one_form.bull_id.choices = [(b.id, b.display_id) for b in rental.bulls]
-        return_one_form.location_id.choices = [(0, "-- Keep current location --")] + [
+        return_one_form.location_id.choices = [(0, "-- Pick a location --")] + [
             (l.id, l.display_name) for l in Location.query.filter_by(is_active=True).order_by(Location.name).all()
         ]
     return render_template(
@@ -197,10 +197,18 @@ def add_check(rental_id):
         flash("Assign at least one specific bull to this rental before logging a pickup/return check.", "warning")
         return redirect(url_for("rentals.view_rental", rental_id=rental.id))
     form = RentalCheckForm()
-    form.location_id.choices = [(0, "-- Keep current location --")] + [
+    form.location_id.choices = [(0, "-- N/A for Pickup; required for Return --")] + [
         (l.id, l.display_name) for l in Location.query.filter_by(is_active=True).order_by(Location.name).all()
     ]
     if form.validate_on_submit():
+        if form.check_type.data == "return" and rental.status == RENTAL_ACTIVE and not form.location_id.data:
+            flash(
+                "Pick where the bull(s) are going back to - they were moved to "
+                f'"{get_rental_out_location().name}" at pickup, so there\'s no real "current location" to keep.',
+                "danger",
+            )
+            return redirect(url_for("rentals.view_rental", rental_id=rental.id))
+
         check = RentalCheck(
             rental_id=rental.id,
             check_type=form.check_type.data,
@@ -215,18 +223,24 @@ def add_check(rental_id):
 
         if form.check_type.data == "pickup" and rental.status == RENTAL_BOOKED:
             rental.status = RENTAL_ACTIVE
+            out_location = get_rental_out_location()
+            for bull in rental.bulls:
+                log_location_change_seen_check(
+                    bull, out_location.id, current_user.id,
+                    date_recorded=form.date_recorded.data, notes="Picked up for rental - out on rent.",
+                )
+                bull.location_id = out_location.id
         elif form.check_type.data == "return" and rental.status == RENTAL_ACTIVE:
             rental.status = RENTAL_RETURNED
             rental.actual_return_date = form.date_recorded.data
             if form.condition_score.data:
                 rental.return_condition_score = form.condition_score.data
-            if form.location_id.data:
-                for bull in rental.bulls:
-                    log_location_change_seen_check(
-                        bull, form.location_id.data, current_user.id,
-                        date_recorded=form.date_recorded.data, notes="Seen - location updated on rental return.",
-                    )
-                    bull.location_id = form.location_id.data
+            for bull in rental.bulls:
+                log_location_change_seen_check(
+                    bull, form.location_id.data, current_user.id,
+                    date_recorded=form.date_recorded.data, notes="Seen - location updated on rental return.",
+                )
+                bull.location_id = form.location_id.data
 
         db.session.commit()
         flash("Check logged.", "success")
@@ -247,10 +261,18 @@ def return_one_bull(rental_id):
 
     form = ReturnOneBullForm()
     form.bull_id.choices = [(b.id, b.display_id) for b in rental.bulls]
-    form.location_id.choices = [(0, "-- Keep current location --")] + [
+    form.location_id.choices = [(0, "-- Pick a location --")] + [
         (l.id, l.display_name) for l in Location.query.filter_by(is_active=True).order_by(Location.name).all()
     ]
     if form.validate_on_submit():
+        if not form.location_id.data:
+            flash(
+                "Pick where this bull is going back to - it was moved to "
+                f'"{get_rental_out_location().name}" at pickup, so there\'s no real "current location" to keep.',
+                "danger",
+            )
+            return redirect(url_for("rentals.view_rental", rental_id=rental.id))
+
         bull = next((b for b in rental.bulls if b.id == form.bull_id.data), None)
         if not bull:
             flash("That bull isn't on this rental.", "danger")
@@ -268,12 +290,11 @@ def return_one_bull(rental_id):
         bull.needs_check = False
         rental.bulls = [b for b in rental.bulls if b.id != bull.id]
 
-        if form.location_id.data:
-            log_location_change_seen_check(
-                bull, form.location_id.data, current_user.id,
-                date_recorded=form.date_recorded.data, notes="Seen - location updated on partial rental return.",
-            )
-            bull.location_id = form.location_id.data
+        log_location_change_seen_check(
+            bull, form.location_id.data, current_user.id,
+            date_recorded=form.date_recorded.data, notes="Seen - location updated on partial rental return.",
+        )
+        bull.location_id = form.location_id.data
 
         if not rental.bulls:
             # that was the last bull still out - close out the rental same as a full return
