@@ -10,7 +10,10 @@
       <a href="{{ url_for('sales.new_buyer', next='rental') }}" class="btn btn-outline-secondary w-100">+ New Buyer</a>
     </div>
 
-    <div class="col-md-6 mb-3">{{ form.bull_id.label(class="form-label") }} {{ form.bull_id(class="form-select") }}</div>
+    <div class="col-md-6 mb-3">
+      {{ form.bull_ids.label(class="form-label") }}
+      {{ form.bull_ids(class="form-select", size=6) }}
+    </div>
     <div class="col-md-2 mb-3">{{ form.start_date.label(class="form-label") }} {{ form.start_date(id="start_date", class="form-control") }}</div>
     <div class="col-md-2 mb-3">
       {{ form.duration_days.label(class="form-label") }} {{ form.duration_days(id="duration_days", class="form-control") }}
@@ -19,7 +22,7 @@
     <div class="col-12 mb-3 mt-n2"><small class="text-muted">Fill in Duration (days) instead of End Date and it'll be calculated for you as you type - or enter End Date directly and leave Duration blank.</small></div>
     <div class="col-md-6 mb-3">
       {{ form.bull_count.label(class="form-label") }} {{ form.bull_count(class="form-control") }}
-      <small class="text-muted">Leave Bull set to "Not yet decided" and fill this in as a reminder - e.g. a deposit's been paid but it's too early to pick which bull(s). Assign a specific bull later by editing this rental.</small>
+      <small class="text-muted">Leave Bull(s) unselected above and fill this in as a reminder - e.g. a deposit's been paid but it's too early to pick which bull(s). Assign specific bull(s) later by editing this rental.</small>
     </div>
 
     <div class="col-md-4 mb-3">{{ form.rate_type.label(class="form-label") }} {{ form.rate_type(class="form-select") }}</div>

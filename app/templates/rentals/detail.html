@@ -24,7 +24,13 @@
     <div class="card card-dashboard p-3">
       <h5>Rental Details</h5>
       <table class="table table-sm mb-0">
-        <tr><th>Bull</th><td>{% if rental.bull %}<a href="{{ url_for('animals.view_animal', animal_id=rental.bull_id) }}">{{ rental.bull.display_id }}</a>{% else %}{{ rental.display_bull }} <small class="text-muted">- not yet decided</small>{% endif %}</td></tr>
+        <tr><th>Bull{{ "s" if rental.bulls|length != 1 else "" }}</th><td>
+          {% if rental.bulls %}
+            {% for b in rental.bulls %}<a href="{{ url_for('animals.view_animal', animal_id=b.id) }}">{{ b.display_id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+          {% else %}
+            {{ rental.display_bull }} <small class="text-muted">- not yet decided</small>
+          {% endif %}
+        </td></tr>
         <tr><th>Customer</th><td>{% if current_user.is_owner %}<a href="{{ url_for('sales.view_buyer', buyer_id=rental.customer_id) }}">{{ rental.customer.name }}</a>{% else %}{{ rental.customer.name }}{% endif %}</td></tr>
         <tr><th>Phone</th><td>{{ rental.customer.phone or "-" }}</td></tr>
         <tr><th>Email</th><td>{{ rental.customer.email or "-" }}</td></tr>
@@ -32,8 +38,9 @@
         <tr><th>End (planned)</th><td>{{ rental.end_date.strftime('%m-%d-%Y') }}</td></tr>
         <tr><th>Actual Return</th><td>{{ rental.actual_return_date.strftime('%m-%d-%Y') if rental.actual_return_date else "-" }}</td></tr>
         {% if current_user.is_owner %}
-        <tr><th>Rate</th><td>{{ rental.rate|usd }} ({{ rental.rate_type }})</td></tr>
+        <tr><th>Rate</th><td>{{ rental.rate|usd }} ({{ rental.rate_type }}{{ " per bull" if (rental.bulls|length > 1 or rental.bull_count and rental.bull_count > 1) else "" }})</td></tr>
         <tr><th>Deposit</th><td>{{ rental.deposit_amount|usd }} {% if rental.deposit_returned %}(returned){% endif %}</td></tr>
+        <tr><th>Total Revenue</th><td>{{ rental.revenue|usd }}</td></tr>
         {% endif %}
       </table>
       {% if rental.contract_notes %}<p class="mt-2 mb-0"><strong>Contract Notes:</strong> {{ rental.contract_notes }}</p>{% endif %}
@@ -43,7 +50,7 @@
   <div class="col-md-7">
     <div class="card card-dashboard p-3">
       <h5>Pickup / Return Checks</h5>
-      {% if rental.bull %}
+      {% if rental.bulls %}
       <table class="table table-sm">
         <thead><tr><th>Date</th><th>Type</th><th>Condition Score</th><th>Notes</th></tr></thead>
         <tbody>
@@ -68,9 +75,9 @@
         <div class="col-md-4">{{ check_form.condition_notes.label(class="form-label") }} {{ check_form.condition_notes(class="form-control") }}</div>
         <div class="col-auto">{{ check_form.submit(class="btn btn-outline-success") }}</div>
       </form>
-      <p class="text-muted small mt-2 mb-0">Logging a "pickup" check moves the rental to Active. Logging a "return" check moves the rental to Returned, records the condition score, and (if a location is picked) moves the bull there - he stays unavailable for 15 days after.</p>
+      <p class="text-muted small mt-2 mb-0">Logging a "pickup" check moves the rental to Active. Logging a "return" check moves the rental to Returned, records the condition score, and (if a location is picked) moves the bull(s) there - each stays unavailable for 15 days after. One check applies to all bulls on this rental.</p>
       {% else %}
-      <p class="text-muted mb-0">A specific bull hasn't been assigned to this rental yet, so there's no animal to log a pickup/return check against. <a href="{{ url_for('rentals.edit_rental', rental_id=rental.id) }}">Edit this rental</a> to pick a bull once you've decided.</p>
+      <p class="text-muted mb-0">No specific bull has been assigned to this rental yet, so there's no animal to log a pickup/return check against. <a href="{{ url_for('rentals.edit_rental', rental_id=rental.id) }}">Edit this rental</a> to pick bull(s) once you've decided.</p>
       {% endif %}
     </div>
   </div>

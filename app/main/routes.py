@@ -53,7 +53,7 @@ def dashboard():
 
     bulls_committed_unassigned = sum(
         (r.bull_count or 1) for r in Rental.query.filter(
-            Rental.bull_id.is_(None), Rental.status.in_([RENTAL_BOOKED, RENTAL_ACTIVE])
+            ~Rental.bulls.any(), Rental.status.in_([RENTAL_BOOKED, RENTAL_ACTIVE])
         ).all()
     )
 
