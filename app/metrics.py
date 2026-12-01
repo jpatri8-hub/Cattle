@@ -109,7 +109,14 @@ def animal_sale_revenue(animal):
 def animal_rental_revenue(animal):
     if not animal.is_bull:
         return 0.0
-    return sum(float(r.revenue) for r in animal.rentals)
+    # Rental.revenue is the TOTAL for the whole rental (rate x number of
+    # bulls on it) - credit each bull only its share, not the full total,
+    # or a multi-bull rental's revenue gets counted once per bull on it.
+    total = 0.0
+    for r in animal.rentals:
+        n = len(r.bulls) or 1
+        total += float(r.revenue) / n
+    return total
 
 
 def animal_revenue(animal):
