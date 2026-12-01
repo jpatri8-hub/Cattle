@@ -248,10 +248,6 @@ class Animal(db.Model):
         "LastSeenCheck", backref="animal", order_by="LastSeenCheck.date_recorded.desc()",
         cascade="all, delete-orphan"
     )
-    rentals = db.relationship(
-        "Rental", backref="bull", order_by="Rental.start_date.desc()",
-        cascade="all, delete-orphan"
-    )
     semen_tests = db.relationship(
         "SemenTest", backref="bull", order_by="SemenTest.test_date.desc()",
         cascade="all, delete-orphan"
@@ -518,17 +514,23 @@ class CalfRecord(db.Model):
         return None
 
 
+rental_bulls = db.Table(
+    "rental_bulls",
+    db.Column("rental_id", db.Integer, db.ForeignKey("rental.id"), primary_key=True),
+    db.Column("bull_id", db.Integer, db.ForeignKey("animal.id"), primary_key=True),
+)
+
+
 class Rental(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    bull_id = db.Column(db.Integer, db.ForeignKey("animal.id"))  # null = bull not yet decided, see bull_count
-    bull_count = db.Column(db.Integer)  # number of bulls reserved when bull_id is still undecided
+    bull_count = db.Column(db.Integer)  # number of bulls reserved when specific bulls aren't decided yet - see `bulls`
     customer_id = db.Column(db.Integer, db.ForeignKey("buyer.id"), nullable=False)
 
     start_date = db.Column(db.Date, nullable=False)
     end_date = db.Column(db.Date, nullable=False)
     actual_return_date = db.Column(db.Date)
 
-    rate = db.Column(db.Numeric(8, 2))
+    rate = db.Column(db.Numeric(8, 2))  # per bull
     rate_type = db.Column(db.String(20), default="flat")  # flat or daily
     deposit_amount = db.Column(db.Numeric(8, 2))
     deposit_returned = db.Column(db.Boolean, default=False)
@@ -542,6 +544,10 @@ class Rental(db.Model):
 
     created_by = db.relationship("User")
     customer = db.relationship("Buyer", backref=db.backref("rentals", order_by="Rental.start_date.desc()"))
+    bulls = db.relationship(
+        "Animal", secondary=rental_bulls,
+        backref=db.backref("rentals", order_by="Rental.start_date.desc()"),
+    )
     checks = db.relationship(
         "RentalCheck", backref="rental", order_by="RentalCheck.date_recorded",
         cascade="all, delete-orphan"
@@ -553,8 +559,8 @@ class Rental(db.Model):
 
     @property
     def display_bull(self):
-        if self.bull:
-            return self.bull.display_id
+        if self.bulls:
+            return ", ".join(b.display_id for b in self.bulls)
         count = self.bull_count or 1
         return f"TBD ({count} bull{'s' if count != 1 else ''})"
 
@@ -562,22 +568,29 @@ class Rental(db.Model):
     def revenue(self):
         if self.status == RENTAL_CANCELLED:
             return 0
+        bull_count = len(self.bulls) if self.bulls else (self.bull_count or 1)
         if self.rate_type == "daily" and self.rate:
             end = self.actual_return_date or self.end_date
             days = max((end - self.start_date).days, 0) + 1
-            return self.rate * days
-        return self.rate or 0
+            return self.rate * days * bull_count
+        return (self.rate or 0) * bull_count
 
 
 class RentalCheck(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rental_id = db.Column(db.Integer, db.ForeignKey("rental.id"), nullable=False)
+    # Which bull this check was for, when it was logged for just one bull on a
+    # multi-bull rental (e.g. one came back hurt while the others stayed out).
+    # Null means it applied to every bull on the rental at the time, as every
+    # pickup/return check did before a rental could hold more than one bull.
+    bull_id = db.Column(db.Integer, db.ForeignKey("animal.id"))
     check_type = db.Column(db.String(20), nullable=False)  # pickup or return
     condition_score = db.Column(db.String(10))  # Good / Slim / Poor - typically set on return
     condition_notes = db.Column(db.Text)
     date_recorded = db.Column(db.Date, nullable=False, default=date.today)
     recorded_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     recorded_by = db.relationship("User")
+    bull = db.relationship("Animal")
 
 
 class FeedoutRecord(db.Model):

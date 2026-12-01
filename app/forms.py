@@ -213,15 +213,17 @@ class SemenTestForm(FlaskForm):
 # ---- Rentals --------------------------------------------------------------------
 
 class RentalForm(FlaskForm):
-    bull_id = SelectField("Bull", coerce=int, validators=[Optional()])
+    bull_ids = SelectMultipleField(
+        "Bull(s) (ctrl/cmd-click to select more than one)", coerce=int, validators=[Optional()],
+    )
     bull_count = IntegerField(
-        "Number of Bulls (if the bull hasn't been decided yet)", validators=[Optional()]
+        "Number of Bulls (if not decided yet - leave Bull(s) unselected above)", validators=[Optional()]
     )
     customer_id = SelectField("Buyer / Customer", coerce=int, validators=[DataRequired()])
     start_date = DateField("Start Date", validators=[DataRequired()])
     end_date = DateField("End Date", validators=[Optional()])
     duration_days = IntegerField("Duration (days)", validators=[Optional()])
-    rate = DecimalField("Rate", validators=[Optional()], places=2)
+    rate = DecimalField("Rate (per bull)", validators=[Optional()], places=2)
     rate_type = SelectField("Rate Type", choices=[("flat", "Flat Fee"), ("daily", "Per Day")])
     deposit_amount = DecimalField("Deposit Amount", validators=[Optional()], places=2)
     contract_notes = TextAreaField("Contract Notes / Terms", validators=[Optional()])
@@ -239,6 +241,22 @@ class RentalCheckForm(FlaskForm):
         "Bull's Location (on return)", coerce=int, validators=[Optional()]
     )
     submit = SubmitField("Log Check")
+
+
+class ReturnOneBullForm(FlaskForm):
+    """For a multi-bull rental when just one bull comes back early (e.g. hurt)
+    while the rest stay out - as opposed to RentalCheckForm's check, which
+    applies to every bull currently on the rental."""
+    bull_id = SelectField("Which Bull", coerce=int, validators=[DataRequired()])
+    condition_score = SelectField(
+        "Condition Score", choices=[("", "-- N/A --")] + [(c, c) for c in CONDITION_SCORE_CHOICES], validators=[Optional()]
+    )
+    condition_notes = TextAreaField("Condition Notes", validators=[Optional()])
+    date_recorded = DateField("Date", validators=[DataRequired()])
+    location_id = SelectField(
+        "Bull's Location (on return)", coerce=int, validators=[Optional()]
+    )
+    submit = SubmitField("Return This Bull")
 
 
 # ---- Feedlot / Butcher ------------------------------------------------------------
