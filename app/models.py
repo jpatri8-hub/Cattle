@@ -579,12 +579,18 @@ class Rental(db.Model):
 class RentalCheck(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     rental_id = db.Column(db.Integer, db.ForeignKey("rental.id"), nullable=False)
+    # Which bull this check was for, when it was logged for just one bull on a
+    # multi-bull rental (e.g. one came back hurt while the others stayed out).
+    # Null means it applied to every bull on the rental at the time, as every
+    # pickup/return check did before a rental could hold more than one bull.
+    bull_id = db.Column(db.Integer, db.ForeignKey("animal.id"))
     check_type = db.Column(db.String(20), nullable=False)  # pickup or return
     condition_score = db.Column(db.String(10))  # Good / Slim / Poor - typically set on return
     condition_notes = db.Column(db.Text)
     date_recorded = db.Column(db.Date, nullable=False, default=date.today)
     recorded_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     recorded_by = db.relationship("User")
+    bull = db.relationship("Animal")
 
 
 class FeedoutRecord(db.Model):

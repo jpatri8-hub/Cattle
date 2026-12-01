@@ -243,6 +243,22 @@ class RentalCheckForm(FlaskForm):
     submit = SubmitField("Log Check")
 
 
+class ReturnOneBullForm(FlaskForm):
+    """For a multi-bull rental when just one bull comes back early (e.g. hurt)
+    while the rest stay out - as opposed to RentalCheckForm's check, which
+    applies to every bull currently on the rental."""
+    bull_id = SelectField("Which Bull", coerce=int, validators=[DataRequired()])
+    condition_score = SelectField(
+        "Condition Score", choices=[("", "-- N/A --")] + [(c, c) for c in CONDITION_SCORE_CHOICES], validators=[Optional()]
+    )
+    condition_notes = TextAreaField("Condition Notes", validators=[Optional()])
+    date_recorded = DateField("Date", validators=[DataRequired()])
+    location_id = SelectField(
+        "Bull's Location (on return)", coerce=int, validators=[Optional()]
+    )
+    submit = SubmitField("Return This Bull")
+
+
 # ---- Feedlot / Butcher ------------------------------------------------------------
 
 class FeedoutForm(FlaskForm):

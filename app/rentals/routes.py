@@ -4,7 +4,7 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app import db
-from app.forms import RentalCheckForm, RentalForm
+from app.forms import RentalCheckForm, RentalForm, ReturnOneBullForm
 from app.lifecycle import log_location_change_seen_check
 from app.models import (
     Animal, animal_sort_key, Buyer, Location, RENTAL_ACTIVE, RENTAL_BOOKED, RENTAL_CANCELLED,
@@ -160,7 +160,16 @@ def view_rental(rental_id):
     check_form.location_id.choices = [(0, "-- Keep current location --")] + [
         (l.id, l.display_name) for l in Location.query.filter_by(is_active=True).order_by(Location.name).all()
     ]
-    return render_template("rentals/detail.html", rental=rental, check_form=check_form)
+    return_one_form = None
+    if rental.status == RENTAL_ACTIVE and len(rental.bulls) > 1:
+        return_one_form = ReturnOneBullForm(date_recorded=date.today())
+        return_one_form.bull_id.choices = [(b.id, b.display_id) for b in rental.bulls]
+        return_one_form.location_id.choices = [(0, "-- Keep current location --")] + [
+            (l.id, l.display_name) for l in Location.query.filter_by(is_active=True).order_by(Location.name).all()
+        ]
+    return render_template(
+        "rentals/detail.html", rental=rental, check_form=check_form, return_one_form=return_one_form,
+    )
 
 
 @rentals_bp.route("/<int:rental_id>/cancel", methods=["POST"])
@@ -223,4 +232,58 @@ def add_check(rental_id):
         flash("Check logged.", "success")
     else:
         flash("Could not log check - review the form.", "danger")
+    return redirect(url_for("rentals.view_rental", rental_id=rental.id))
+
+
+@rentals_bp.route("/<int:rental_id>/return-one", methods=["POST"])
+@login_required
+def return_one_bull(rental_id):
+    """Return just one bull off an active multi-bull rental (e.g. it got hurt
+    and came back early) without closing out the rental for the others."""
+    rental = Rental.query.get_or_404(rental_id)
+    if rental.status != RENTAL_ACTIVE or len(rental.bulls) < 2:
+        flash("This only applies to an Active rental with more than one bull still out.", "warning")
+        return redirect(url_for("rentals.view_rental", rental_id=rental.id))
+
+    form = ReturnOneBullForm()
+    form.bull_id.choices = [(b.id, b.display_id) for b in rental.bulls]
+    form.location_id.choices = [(0, "-- Keep current location --")] + [
+        (l.id, l.display_name) for l in Location.query.filter_by(is_active=True).order_by(Location.name).all()
+    ]
+    if form.validate_on_submit():
+        bull = next((b for b in rental.bulls if b.id == form.bull_id.data), None)
+        if not bull:
+            flash("That bull isn't on this rental.", "danger")
+            return redirect(url_for("rentals.view_rental", rental_id=rental.id))
+
+        db.session.add(RentalCheck(
+            rental_id=rental.id,
+            bull_id=bull.id,
+            check_type="return",
+            condition_score=form.condition_score.data or None,
+            condition_notes=form.condition_notes.data,
+            date_recorded=form.date_recorded.data,
+            recorded_by_id=current_user.id,
+        ))
+        bull.needs_check = False
+        rental.bulls = [b for b in rental.bulls if b.id != bull.id]
+
+        if form.location_id.data:
+            log_location_change_seen_check(
+                bull, form.location_id.data, current_user.id,
+                date_recorded=form.date_recorded.data, notes="Seen - location updated on partial rental return.",
+            )
+            bull.location_id = form.location_id.data
+
+        if not rental.bulls:
+            # that was the last bull still out - close out the rental same as a full return
+            rental.status = RENTAL_RETURNED
+            rental.actual_return_date = form.date_recorded.data
+            if form.condition_score.data:
+                rental.return_condition_score = form.condition_score.data
+
+        db.session.commit()
+        flash(f"{bull.display_id} returned and taken off this rental.", "success")
+    else:
+        flash("Could not log the return - review the form.", "danger")
     return redirect(url_for("rentals.view_rental", rental_id=rental.id))

@@ -52,17 +52,18 @@
       <h5>Pickup / Return Checks</h5>
       {% if rental.bulls %}
       <table class="table table-sm">
-        <thead><tr><th>Date</th><th>Type</th><th>Condition Score</th><th>Notes</th></tr></thead>
+        <thead><tr><th>Date</th><th>Type</th><th>Bull</th><th>Condition Score</th><th>Notes</th></tr></thead>
         <tbody>
           {% for c in rental.checks %}
           <tr>
             <td>{{ c.date_recorded.strftime('%m-%d-%Y') }}</td>
             <td><span class="badge bg-info text-dark">{{ c.check_type }}</span></td>
+            <td>{{ c.bull.display_id if c.bull else "All" }}</td>
             <td>{{ c.condition_score or "-" }}</td>
             <td>{{ c.condition_notes or "-" }}</td>
           </tr>
           {% else %}
-          <tr><td colspan="4" class="text-muted">No checks logged yet.</td></tr>
+          <tr><td colspan="5" class="text-muted">No checks logged yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -76,6 +77,21 @@
         <div class="col-auto">{{ check_form.submit(class="btn btn-outline-success") }}</div>
       </form>
       <p class="text-muted small mt-2 mb-0">Logging a "pickup" check moves the rental to Active. Logging a "return" check moves the rental to Returned, records the condition score, and (if a location is picked) moves the bull(s) there - each stays unavailable for 15 days after. One check applies to all bulls on this rental.</p>
+
+      {% if return_one_form %}
+      <hr>
+      <h6>Return One Bull</h6>
+      <p class="text-muted small">For the uncommon case where one bull comes back early (e.g. hurt) while the rest stay out - this removes just that bull from the rental and logs its own return check, without closing out the rental for the others. To send a replacement bull out, edit the rental and add it.</p>
+      <form method="post" action="{{ url_for('rentals.return_one_bull', rental_id=rental.id) }}" class="row g-2 align-items-end">
+        {{ return_one_form.hidden_tag() }}
+        <div class="col-auto">{{ return_one_form.bull_id.label(class="form-label") }} {{ return_one_form.bull_id(class="form-select") }}</div>
+        <div class="col-auto">{{ return_one_form.date_recorded.label(class="form-label") }} {{ return_one_form.date_recorded(class="form-control") }}</div>
+        <div class="col-auto">{{ return_one_form.condition_score.label(class="form-label") }} {{ return_one_form.condition_score(class="form-select") }}</div>
+        <div class="col-auto">{{ return_one_form.location_id.label(class="form-label") }} {{ return_one_form.location_id(class="form-select") }}</div>
+        <div class="col-md-4">{{ return_one_form.condition_notes.label(class="form-label") }} {{ return_one_form.condition_notes(class="form-control") }}</div>
+        <div class="col-auto">{{ return_one_form.submit(class="btn btn-outline-warning") }}</div>
+      </form>
+      {% endif %}
       {% else %}
       <p class="text-muted mb-0">No specific bull has been assigned to this rental yet, so there's no animal to log a pickup/return check against. <a href="{{ url_for('rentals.edit_rental', rental_id=rental.id) }}">Edit this rental</a> to pick bull(s) once you've decided.</p>
       {% endif %}
