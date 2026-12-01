@@ -76,12 +76,12 @@
         <div class="col-md-4">{{ check_form.condition_notes.label(class="form-label") }} {{ check_form.condition_notes(class="form-control") }}</div>
         <div class="col-auto">{{ check_form.submit(class="btn btn-outline-success") }}</div>
       </form>
-      <p class="text-muted small mt-2 mb-0">Logging a "pickup" check moves the rental to Active. Logging a "return" check moves the rental to Returned, records the condition score, and (if a location is picked) moves the bull(s) there - each stays unavailable for 15 days after. One check applies to all bulls on this rental.</p>
+      <p class="text-muted small mt-2 mb-0">Logging a "pickup" check moves the rental to Active and moves the bull(s) to "Out on Rent" automatically (the Location field above is ignored for pickup - it's only for Return). Logging a "return" check moves the rental to Returned, records the condition score, and moves the bull(s) to the location you pick - each stays unavailable for 15 days after. One check applies to all bulls on this rental.</p>
 
       {% if return_one_form %}
       <hr>
       <h6>Return One Bull</h6>
-      <p class="text-muted small">For the uncommon case where one bull comes back early (e.g. hurt) while the rest stay out - this removes just that bull from the rental and logs its own return check, without closing out the rental for the others. To send a replacement bull out, edit the rental and add it.</p>
+      <p class="text-muted small">For the uncommon case where one bull comes back early (e.g. hurt) while the rest stay out - this removes just that bull from the rental, moves it to the location you pick, and logs its own return check, without closing out the rental for the others. To send a replacement bull out, edit the rental and add it.</p>
       <form method="post" action="{{ url_for('rentals.return_one_bull', rental_id=rental.id) }}" class="row g-2 align-items-end">
         {{ return_one_form.hidden_tag() }}
         <div class="col-auto">{{ return_one_form.bull_id.label(class="form-label") }} {{ return_one_form.bull_id(class="form-select") }}</div>
