@@ -686,6 +686,12 @@ async function viewTask(id) {
     try {
       const r = await api('PUT', `/tasks/${t.id}/checks`, body);
       routeChecks = r.checks;
+      if (r.completed) {
+        // Last stop checked: the server marked the route complete.
+        toast(`${r.message ? r.message + ' ' : ''}All stops checked, so the route is marked complete.${r.completed.next_due ? ` Next due ${fmtDay(r.completed.next_due)}.` : ''}`);
+        refreshBadge();
+        return render();
+      }
       if (r.message) toast(r.message);
     } catch (err) {
       toast(err.message, true);
