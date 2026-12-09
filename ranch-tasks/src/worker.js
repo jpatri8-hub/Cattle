@@ -537,9 +537,10 @@ route('PUT', '/api/tasks/:id/checks', async ({ env, user, params, body }) => {
     return [...set].sort((a, b) => a - b);
   };
   const messages = [];
+  let stops = [];
   if (body.kind === 'followup' || body.kind === 'good') {
     const guide = task.guide_id ? await env.DB.prepare('SELECT body FROM guides WHERE id = ?').bind(task.guide_id).first() : null;
-    const { stops } = parseRoute(guide?.body);
+    ({ stops } = parseRoute(guide?.body));
     const day = today(await getSettings(env));
     if (body.kind === 'followup') {
       const stop = stops.find((s) => s.needs.some((n) => n.index === index));
@@ -566,7 +567,16 @@ route('PUT', '/api/tasks/:id/checks', async ({ env, user, params, body }) => {
     checks.steps = toggle(checks.steps, index, on);
   }
   await env.DB.prepare('UPDATE tasks SET guide_checks = ? WHERE id = ?').bind(JSON.stringify(checks), task.id).run();
-  return json({ ok: true, checks, message: messages.filter(Boolean).join(' ') });
+  // Scheduled routes (the feed routes) finish themselves: once every stop is
+  // All good or has a need tapped, the route is marked complete for whoever
+  // checked the last stop. Property check (repeats when done) isn't scheduled,
+  // so it waits for Mark complete.
+  let completed = null;
+  if (stops.length && task.recur_type !== 'none' &&
+      stops.every((s) => checks.good.includes(s.index) || s.needs.some((n) => checks.followups.includes(n.index)))) {
+    completed = await completeTask(env, user, task.id, {});
+  }
+  return json({ ok: true, checks, message: messages.filter(Boolean).join(' '), completed });
 });
 
 // Tick off stops on a grouped follow-up to-do ("Put out hay: Sharpers, ...").
