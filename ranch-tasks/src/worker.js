@@ -3,7 +3,7 @@ import { EmailMessage } from 'cloudflare:email';
 import { hashPassword, verifyPassword, randomHex, getCookie, sessionCookie } from './auth.js';
 import { nextDueAfterCompletion, nextOccurrence, addDays, parseWeekdays } from '../public/recurrence.js';
 import {
-  localDate, localHour, summarize, payrollCsv, payPeriodOf, previousPayPeriod, AUTO_CLOCKOUT_HOURS,
+  localDate, localHour, summarize, payrollCsv, payPeriodOf, previousPayPeriod, AUTO_CLOCKOUT_HOURS, csvDate,
 } from './payroll.js';
 import { buildPayrollEmail } from './email.js';
 import { parseChecklist, parseRoute } from '../public/md.js';
@@ -527,6 +527,7 @@ route('PUT', '/api/tasks/:id/checks', async ({ env, user, params, body }) => {
   const task = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(Number(params.id)).first();
   if (!task || !canSeeTask(user, task)) throw new HttpError(404, 'Task not found');
   if (task.status !== 'open') throw new HttpError(400, 'This task is already closed');
+  await refuseIfDoneToday(env, task, today(await getSettings(env)));
   const index = optInt(body.index, 0, 10000);
   if (index == null) throw new HttpError(400, 'Missing tick-box');
   const on = body.checked !== false;
@@ -720,12 +721,25 @@ async function checklistSnapshot(env, task) {
   return Object.keys(out).length ? JSON.stringify(out) : null;
 }
 
+// A scheduled task (like a feed route) that was already completed today has
+// moved on to its next run. Completing or ticking it again the same day would
+// finish that next run early and push the schedule a run ahead, so refuse.
+async function refuseIfDoneToday(env, task, day) {
+  if (task.recur_type === 'none' || !task.due_date || task.due_date <= day) return;
+  const done = await env.DB.prepare(
+    `SELECT u.name FROM completions c JOIN users u ON u.id = c.user_id
+     WHERE c.task_id = ? AND c.completed_on = ? ORDER BY c.id DESC LIMIT 1`
+  ).bind(task.id, day).first();
+  if (done) throw new HttpError(409, `Already done today by ${done.name}. It's next due ${csvDate(task.due_date)}.`);
+}
+
 async function completeTask(env, user, id, { notes } = {}) {
   const task = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
   if (!task || !canSeeTask(user, task)) throw new HttpError(404, 'Task not found');
   if (task.status !== 'open') throw new HttpError(400, 'This task is already closed');
   const settings = await getSettings(env);
   const day = today(settings);
+  await refuseIfDoneToday(env, task, day);
   const checklist = await checklistSnapshot(env, task);
   const stmts = [
     env.DB.prepare(
