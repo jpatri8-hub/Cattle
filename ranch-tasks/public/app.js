@@ -568,6 +568,11 @@ async function viewTask(id) {
   const stops = asList(t.followup_stops);
   const doneStops = new Set(asList(t.followup_done));
   const route = parseRoute(t.guide?.body);
+  // A scheduled task finished today has moved to its next run: show it as done
+  // for today, with nothing to tap until then.
+  const doneToday = t.status === 'open' && t.recur_type !== 'none' && t.due_date > S.today
+    && t.history[0]?.completed_on === S.today ? t.history[0] : null;
+  const canFinish = t.status === 'open' && !doneToday;
   main.innerHTML = `
     <p><a href="#/" data-back>← Back</a></p>
     <div class="card">
@@ -587,7 +592,9 @@ async function viewTask(id) {
             ${t.status === 'open' ? '' : 'disabled'}> <span>${esc(x)}</span></label></li>`).join('')}</ul>
           <p class="muted small" style="margin:4px 0 0">${esc((t.description || '').split('\n').pop())}</p></div>`
         : t.description ? `<p class="desc">${esc(t.description)}</p>` : ''}
-      ${t.status === 'open' ? '<button class="primary big" id="doneBtn" style="margin-top:8px">✓ Mark complete</button>' : ''}
+      ${doneToday ? `<div class="done-banner">✓ Done for today by ${esc(doneToday.user_name)} at ${fmtTime(doneToday.completed_at)}.
+          Next due ${fmtDay(t.due_date)}.</div>` : ''}
+      ${canFinish ? '<button class="primary big" id="doneBtn" style="margin-top:8px">✓ Mark complete</button>' : ''}
     </div>
     ${prop || t.location_name ? `<div class="card"><div class="row between"><h2 style="margin:0">📍 ${esc(prop ? prop.name : t.location_name)}</h2>
         ${prop ? `<a class="small" href="#/property/${prop.id}">Property</a>` : ''}</div>
@@ -600,7 +607,7 @@ async function viewTask(id) {
         <a href="#/guide/${t.guide.id}" class="small">Open guide</a></div>
         <p class="muted small">Tick off steps as you go.</p>
         <div class="guide-body" id="guideBody">${renderGuide(t.guide.body, { checklist: true })}</div></div>` : ''}
-    ${t.status === 'open' ? '<button class="primary big" id="doneBtn2" style="margin-bottom:12px">✓ Mark complete</button>' : ''}
+    ${canFinish ? '<button class="primary big" id="doneBtn2" style="margin-bottom:12px">✓ Mark complete</button>' : ''}
     <div class="card"><h2 style="margin-top:0">History</h2>
       ${t.history.length ? t.history.map((c) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
         <div class="row between"><b>${esc(c.user_name)}</b><span class="tag ${c.review_status}">${c.review_status}</span></div>
@@ -648,7 +655,7 @@ async function viewTask(id) {
     if (!box) return;
     const good = new Set(routeChecks.good || []);
     const fus = new Set(routeChecks.followups || []);
-    const off = t.status === 'open' ? '' : 'disabled';
+    const off = canFinish ? '' : 'disabled';
     const rows = route.stops.map((s) => ({ s, needs: s.needs.filter((n) => fus.has(n.index)), good: good.has(s.index) }));
     const checkedCount = rows.filter((r) => r.good || r.needs.length).length;
     const todo = new Map();

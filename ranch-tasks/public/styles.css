@@ -289,3 +289,5 @@ table.compact tr.sub td { padding-top: 0; padding-bottom: 5px; font-size: .74rem
 table.compact tr.sub .tag { font-size: .7rem; padding: 0 6px; }
 table.compact button.link { min-height: 22px; padding: 0 2px; font-size: .8rem; }
 table.compact tr.sub button.link { min-height: 18px; font-size: .74rem; }
+.done-banner { background: #e3f2e4; color: #1d5a21; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .done-banner { background: #20391f; color: #a5d6a7; } }
