@@ -116,7 +116,9 @@ def new_sale():
     if not form.sale_category_id.choices:
         flash("Add a sale category before recording a sale.", "warning")
 
-    sellable = sorted(Animal.query.filter_by(is_active=True).all(), key=animal_sort_key)
+    sellable_all = sorted(Animal.query.filter_by(is_active=True).all(), key=animal_sort_key)
+    sellable = [a for a in sellable_all if not a.calf_record or a.calf_record.weaned_date]
+    unweaned_ids = {a.id for a in sellable_all} - {a.id for a in sellable}
     animals_data = [
         {
             "id": a.id,
@@ -137,6 +139,13 @@ def new_sale():
         if single:
             preselect_ids = [single]
         preselected = set(preselect_ids or [])
+        blocked = preselected & unweaned_ids
+        if blocked:
+            blocked_names = [a.display_id for a in sellable_all if a.id in blocked]
+            flash(
+                f"Not added - record a weaning grade first for: {', '.join(blocked_names)}.", "warning",
+            )
+            preselected -= blocked
         preselect_buyer = request.args.get("buyer_id", type=int)
         if preselect_buyer:
             form.buyer_id.data = preselect_buyer
@@ -149,8 +158,13 @@ def new_sale():
             flash("Select at least one animal to sell.", "danger")
         else:
             animals = Animal.query.filter(Animal.id.in_(animal_ids), Animal.is_active == True).all()  # noqa: E712
+            unweaned = [a.display_id for a in animals if a.calf_record and not a.calf_record.weaned_date]
             if len(animals) != len(animal_ids):
                 flash("One or more selected animals are no longer available to sell.", "danger")
+            elif unweaned:
+                flash(
+                    f"Record a weaning grade first for: {', '.join(unweaned)}.", "danger",
+                )
             else:
                 is_truckload = bool(truckload_category) and form.sale_category_id.data == truckload_category.id
                 lines, error_msg = _parse_sale_lines(animals, is_truckload)
