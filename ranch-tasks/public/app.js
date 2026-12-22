@@ -513,7 +513,7 @@ function taskRow(t) {
 }
 
 async function viewTasks() {
-  // Hands only receive unassigned tasks and their own from the server.
+  // Hands don't receive tasks assigned to an owner from the server.
   const filter = isOwner() ? store.get('taskFilter', 'all') : 'all';
   const [tasks, doneToday] = await Promise.all([
     api('GET', '/tasks'),

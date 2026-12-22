@@ -334,9 +334,15 @@ route('DELETE', '/api/guides/:id', async ({ env, user, params }) => {
 });
 
 // ===== Tasks =====
-// Hands only see tasks that are unassigned or assigned to them.
-const canSeeTask = (user, t) => user.role === 'owner' || !t.assigned_to || t.assigned_to === user.id;
-const visibleSql = (user, alias = 't') => (user.role === 'owner' ? '' : ` AND (${alias}.assigned_to IS NULL OR ${alias}.assigned_to = ${Number(user.id)})`);
+// Hands see tasks that are unassigned or assigned to a hand (themselves or
+// another hand), but not tasks assigned to an owner.
+async function canSeeTask(env, user, t) {
+  if (user.role === 'owner' || !t.assigned_to || t.assigned_to === user.id) return true;
+  const a = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(t.assigned_to).first();
+  return a?.role === 'hand';
+}
+const visibleSql = (user, alias = 't') => (user.role === 'owner' ? ''
+  : ` AND (${alias}.assigned_to IS NULL OR ${alias}.assigned_to IN (SELECT id FROM users WHERE role = 'hand'))`);
 
 const TASK_SELECT = `SELECT t.*, a.name AS assigned_name, c.name AS created_by_name, g.title AS guide_title,
   p.name AS property_name, p.photo_type IS NOT NULL AS property_has_photo, p.photo_updated_at AS property_photo_at,
@@ -363,7 +369,7 @@ route('GET', '/api/tasks', async ({ env, url, user }) => {
 
 route('GET', '/api/tasks/:id', async ({ env, params, user }) => {
   const task = await env.DB.prepare(`${TASK_SELECT} WHERE t.id = ?`).bind(Number(params.id)).first();
-  if (!task || !canSeeTask(user, task)) throw new HttpError(404, 'Task not found');
+  if (!task || !(await canSeeTask(env, user, task))) throw new HttpError(404, 'Task not found');
   const guide = task.guide_id
     ? await env.DB.prepare('SELECT id, title, category, body FROM guides WHERE id = ?').bind(task.guide_id).first()
     : null;
@@ -525,7 +531,7 @@ function parseChecks(v) {
 // record which steps are ticked.
 route('PUT', '/api/tasks/:id/checks', async ({ env, user, params, body }) => {
   const task = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(Number(params.id)).first();
-  if (!task || !canSeeTask(user, task)) throw new HttpError(404, 'Task not found');
+  if (!task || !(await canSeeTask(env, user, task))) throw new HttpError(404, 'Task not found');
   if (task.status !== 'open') throw new HttpError(400, 'This task is already closed');
   await refuseIfDoneToday(env, task, today(await getSettings(env)));
   const index = optInt(body.index, 0, 10000);
@@ -584,7 +590,7 @@ route('PUT', '/api/tasks/:id/checks', async ({ env, user, params, body }) => {
 // Saved on the task so everyone sees the same progress.
 route('PUT', '/api/tasks/:id/stops', async ({ env, user, params, body }) => {
   const task = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(Number(params.id)).first();
-  if (!task || !canSeeTask(user, task)) throw new HttpError(404, 'Task not found');
+  if (!task || !(await canSeeTask(env, user, task))) throw new HttpError(404, 'Task not found');
   const stops = parseStops(task.followup_stops);
   const stop = String(body.stop ?? '');
   if (!stops.includes(stop)) throw new HttpError(400, 'That stop is not on this to-do');
@@ -735,7 +741,7 @@ async function refuseIfDoneToday(env, task, day) {
 
 async function completeTask(env, user, id, { notes } = {}) {
   const task = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first();
-  if (!task || !canSeeTask(user, task)) throw new HttpError(404, 'Task not found');
+  if (!task || !(await canSeeTask(env, user, task))) throw new HttpError(404, 'Task not found');
   if (task.status !== 'open') throw new HttpError(400, 'This task is already closed');
   const settings = await getSettings(env);
   const day = today(settings);
