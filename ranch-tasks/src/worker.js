@@ -334,17 +334,36 @@ route('DELETE', '/api/guides/:id', async ({ env, user, params }) => {
 });
 
 // ===== Tasks =====
-// Hands see tasks that are unassigned or assigned to a hand (themselves or
-// another hand), but not tasks assigned to an owner.
+// A task can be assigned to several people (task_assignees). Hands see tasks
+// that are unassigned or have at least one hand assigned (themselves or
+// another hand), but not tasks assigned only to owners.
 async function canSeeTask(env, user, t) {
-  if (user.role === 'owner' || !t.assigned_to || t.assigned_to === user.id) return true;
-  const a = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(t.assigned_to).first();
-  return a?.role === 'hand';
+  if (user.role === 'owner') return true;
+  const r = await env.DB.prepare(
+    `SELECT COUNT(*) AS n, SUM(u.role = 'hand') AS hands FROM task_assignees ta
+     JOIN users u ON u.id = ta.user_id WHERE ta.task_id = ?`
+  ).bind(t.id).first();
+  return !r.n || r.hands > 0;
 }
 const visibleSql = (user, alias = 't') => (user.role === 'owner' ? ''
-  : ` AND (${alias}.assigned_to IS NULL OR ${alias}.assigned_to IN (SELECT id FROM users WHERE role = 'hand'))`);
+  : ` AND (NOT EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = ${alias}.id)
+      OR EXISTS (SELECT 1 FROM task_assignees ta JOIN users u ON u.id = ta.user_id
+                 WHERE ta.task_id = ${alias}.id AND u.role = 'hand'))`);
 
-const TASK_SELECT = `SELECT t.*, a.name AS assigned_name, c.name AS created_by_name, g.title AS guide_title,
+// Everyone assigned to a task: names for display, ids for filtering.
+const assigneeCols = (alias = 't') => `
+  (SELECT group_concat(u.name, ', ') FROM task_assignees ta JOIN users u ON u.id = ta.user_id
+    WHERE ta.task_id = ${alias}.id) AS assigned_names,
+  (SELECT json_group_array(ta.user_id) FROM task_assignees ta WHERE ta.task_id = ${alias}.id) AS assignee_ids`;
+
+async function setAssignees(env, taskId, ids) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM task_assignees WHERE task_id = ?').bind(taskId),
+    ...ids.map((uid) => env.DB.prepare('INSERT OR IGNORE INTO task_assignees (task_id, user_id) VALUES (?, ?)').bind(taskId, uid)),
+  ]);
+}
+
+const TASK_SELECT = `SELECT t.*, a.name AS assigned_name, ${assigneeCols()}, c.name AS created_by_name, g.title AS guide_title,
   p.name AS property_name, p.photo_type IS NOT NULL AS property_has_photo, p.photo_updated_at AS property_photo_at,
   (SELECT MAX(completed_at) FROM completions x WHERE x.task_id = t.id) AS last_completed_at
   FROM tasks t
@@ -404,13 +423,24 @@ function parseMarks(v) {
   return out.length ? JSON.stringify(out) : null;
 }
 
+// "assignees": [ids] (or "1,2"); older clients send a single assigned_to.
+function parseAssignees(body) {
+  let list = body.assignees;
+  if (list == null) list = body.assigned_to == null || body.assigned_to === '' ? [] : [body.assigned_to];
+  if (typeof list === 'string') list = list.split(',');
+  if (!Array.isArray(list)) throw new HttpError(400, 'Invalid assignees');
+  const ids = [...new Set(list.map((x) => optInt(x, 1, 1e9)).filter((x) => x != null))];
+  if (ids.length > 20) throw new HttpError(400, 'Too many people on one task');
+  return ids;
+}
+
 async function taskFields(env, body, settings) {
   const recur_type = ['daily', 'weekly', 'monthly', 'yearly'].includes(body.recur_type) ? body.recur_type : 'none';
   const t = {
     title: str(body.title, 160, true, 'Title'),
     description: str(body.description, 10000),
     guide_id: optInt(body.guide_id, 1, 1e9),
-    assigned_to: optInt(body.assigned_to, 1, 1e9),
+    assignees: parseAssignees(body),
     priority: ['low', 'normal', 'high'].includes(body.priority) ? body.priority : 'normal',
     due_date: optDate(body.due_date, 'Due date'),
     recur_type,
@@ -442,10 +472,11 @@ async function taskFields(env, body, settings) {
   }
   // Ranking only orders tasks with no due date.
   if (t.due_date) t.rank = null;
-  if (t.assigned_to) {
-    const ok = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(t.assigned_to).first();
+  for (const uid of t.assignees) {
+    const ok = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(uid).first();
     if (!ok) throw new HttpError(400, 'Unknown assignee');
   }
+  t.assigned_to = t.assignees[0] ?? null;
   if (t.guide_id) {
     const ok = await env.DB.prepare('SELECT id FROM guides WHERE id = ?').bind(t.guide_id).first();
     if (!ok) throw new HttpError(400, 'Unknown guide');
@@ -474,6 +505,7 @@ route('POST', '/api/tasks', async ({ env, user, body }) => {
     t.recur_weekdays, t.recur_anchor, t.est_minutes, t.location_name, t.property_id, t.marks, t.rank,
     t.repeat_on_complete, user.id).run();
   const id = res.meta.last_row_id;
+  if (t.assignees.length) await setAssignees(env, id, t.assignees);
   // "Save & mark complete": record the completion in the same request.
   if (body.complete) return json({ id, ...(await completeTask(env, user, id, body)) });
   return json({ id });
@@ -493,7 +525,10 @@ route('PUT', '/api/tasks/:id', async ({ env, user, params, body }) => {
   const existing = await loadTaskForEdit(env, user, id);
   const settings = await getSettings(env);
   // Hands can only change the title and estimate of tasks they created.
-  const input = user.role === 'owner' ? body : { ...existing, title: body.title, est_minutes: body.est_minutes, status: body.status };
+  const kept = user.role === 'owner' ? null
+    : (await env.DB.prepare('SELECT user_id FROM task_assignees WHERE task_id = ?').bind(id).all()).results.map((r) => r.user_id);
+  const input = user.role === 'owner' ? body
+    : { ...existing, assignees: kept, title: body.title, est_minutes: body.est_minutes, status: body.status };
   const t = await taskFields(env, input, settings);
   // Keep the original schedule anchor if the rule itself didn't change.
   if (t.recur_type !== 'none' && existing.recur_anchor && existing.recur_type === t.recur_type &&
@@ -510,6 +545,8 @@ route('PUT', '/api/tasks/:id', async ({ env, user, params, body }) => {
   ).bind(t.title, t.description, t.guide_id, t.assigned_to, t.priority, t.due_date, t.recur_type, t.recur_interval,
     t.recur_weekdays, t.recur_anchor, t.est_minutes, t.location_name, t.property_id, t.marks, t.rank,
     t.repeat_on_complete, status, nowIso(), id).run();
+  // Only the owner changes who a task is assigned to.
+  if (user.role === 'owner') await setAssignees(env, id, t.assignees);
   return json({ ok: true });
 });
 
@@ -1222,8 +1259,8 @@ route('GET', '/api/properties/:id', async ({ env, params, user }) => {
   const p = await env.DB.prepare(`SELECT ${propertyCols(user)} FROM properties p WHERE p.id = ?`).bind(Number(params.id)).first();
   if (!p) throw new HttpError(404, 'Property not found');
   const { results: tasks } = await env.DB.prepare(
-    `SELECT t.id, t.title, t.due_date, t.priority, t.marks, t.location_name, a.name AS assigned_name
-     FROM tasks t LEFT JOIN users a ON a.id = t.assigned_to
+    `SELECT t.id, t.title, t.due_date, t.priority, t.marks, t.location_name, ${assigneeCols()}
+     FROM tasks t
      WHERE t.property_id = ? AND t.status = 'open'${visibleSql(user)} ORDER BY t.due_date IS NULL, t.due_date, t.title`
   ).bind(p.id).all();
   return json({ ...p, tasks });

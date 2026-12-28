@@ -499,7 +499,7 @@ function taskRow(t) {
   if (t.due_date) meta.push(`<span class="${late ? 'tag late' : ''}">${late ? 'Due ' : ''}${fmtDay(t.due_date)}</span>`);
   if (!t.due_date && t.rank) meta.unshift(`<span class="tag rank">#${Number(t.rank)}</span>`);
   if (t.recur_type !== 'none' || t.repeat_on_complete) meta.push(`<span>↻ ${esc(describeRule(t))}</span>`);
-  meta.push(`<span>👤 ${esc(t.assigned_name || 'Anyone')}</span>`);
+  meta.push(`<span>👤 ${esc(t.assigned_names || 'Anyone')}</span>`);
   if (t.priority === 'high') meta.push('<span class="tag high">High</span>');
   if (t.guide_id) meta.push('<span title="Has instructions">📘 Guide</span>');
   if (t.property_name || t.location_name) {
@@ -513,20 +513,44 @@ function taskRow(t) {
 }
 
 async function viewTasks() {
-  // Hands don't receive tasks assigned to an owner from the server.
-  const filter = isOwner() ? store.get('taskFilter', 'all') : 'all';
+  // Hands don't receive tasks assigned only to an owner from the server.
   const [tasks, doneToday] = await Promise.all([
     api('GET', '/tasks'),
     api('GET', `/completions?from=${S.today}&to=${S.today}`),
   ]);
-  const roleOf = (id) => S.users.find((u) => u.id === id)?.role;
-  const FILTERS = {
-    mine: (t) => t.assigned_to === S.user.id,
-    unassigned: (t) => !t.assigned_to,
-    hands: (t) => t.assigned_to && roleOf(t.assigned_to) === 'hand',
-    all: () => true,
-  };
-  const shown = tasks.filter(FILTERS[filter] || FILTERS.all);
+  const people = S.users.filter((u) => u.active && (isOwner() || u.role === 'hand'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  // Filter: 'all', 'none' (unassigned) or a person's id.
+  let filter = String(store.get('taskFilter2', 'all'));
+  if (filter !== 'all' && filter !== 'none' && !people.some((u) => String(u.id) === filter)) filter = 'all';
+  const idsOf = (t) => { try { return JSON.parse(t.assignee_ids || '[]'); } catch { return []; } };
+  const shown = tasks.filter((t) => filter === 'all' || (filter === 'none' ? !idsOf(t).length : idsOf(t).includes(Number(filter))));
+  const person = people.find((u) => String(u.id) === filter);
+  // Workload for the person picked: estimated time per due date. A task shared
+  // by two people counts in full for each of them.
+  let workload = '';
+  if (person) {
+    const byDay = new Map();
+    for (const t of shown) {
+      const k = t.due_date || '';
+      if (!byDay.has(k)) byDay.set(k, { n: 0, mins: 0, missing: 0 });
+      const d = byDay.get(k);
+      d.n++;
+      if (t.est_minutes) d.mins += t.est_minutes; else d.missing++;
+    }
+    const keys = [...byDay.keys()].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
+    const total = [...byDay.values()].reduce((s, d) => s + d.mins, 0);
+    const fmtMins = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`);
+    workload = keys.length ? `<div class="card workload"><div class="row between"><b>${esc(person.name)}'s time by due date</b>
+        <span class="small muted">${fmtMins(total)} total</span></div>
+      <table class="compact"><tbody>${keys.map((k) => {
+        const d = byDay.get(k);
+        const late = k && k < S.today;
+        return `<tr><td class="${late ? 'late-txt' : ''}">${k ? fmtDay(k) : 'Anytime'}</td>
+          <td class="num muted">${d.n} task${d.n === 1 ? '' : 's'}</td>
+          <td class="num"><b>${fmtMins(d.mins)}</b>${d.missing ? ` <span class="muted small">+${d.missing} untimed</span>` : ''}</td></tr>`;
+      }).join('')}</tbody></table></div>` : '';
+  }
   const week = addDays(S.today, 7);
   const groups = [
     ['Overdue', shown.filter((t) => t.due_date && t.due_date < S.today), 'late'],
@@ -539,12 +563,14 @@ async function viewTasks() {
   main.innerHTML = `
     <div class="card clock-card" id="clockCard">${clockCardInner()}</div>
     <div class="row between">
-      ${isOwner() ? `<div class="chips" style="margin:0">
-        ${[['mine', 'Mine'], ['unassigned', 'Unassigned'], ['hands', 'Hands'], ['all', 'All']].map(([k, label]) =>
-          `<button class="chip ${filter === k ? 'on' : ''}" data-filter="${k}">${label}</button>`).join('')}
-      </div>` : '<span></span>'}
+      <select id="taskFilter" class="filter-select" aria-label="Show tasks for">
+        <option value="all" ${filter === 'all' ? 'selected' : ''}>All tasks</option>
+        <option value="none" ${filter === 'none' ? 'selected' : ''}>Unassigned</option>
+        ${people.map((u) => `<option value="${u.id}" ${filter === String(u.id) ? 'selected' : ''}>${esc(u.name)}${u.role === 'owner' ? ' (owner)' : ''}</option>`).join('')}
+      </select>
       <a class="btn primary" href="#/task/new">+ New task</a>
     </div>
+    ${workload}
     ${groups.map(([title, list, cls]) => {
       if (!list.length) return '';
       const isLater = title === 'Later';
@@ -555,7 +581,7 @@ async function viewTasks() {
     ${doneToday.length ? `<div class="section-title"><h2>Done today</h2><span class="muted small">${doneToday.length}</span></div>
       <div class="card">${doneToday.map((c) => `<div class="row between small" style="padding:4px 0">
         <a href="#/task/${c.task_id}">✓ ${esc(c.task_title)}</a><span class="muted">${esc(c.user_name)} · ${fmtTime(c.completed_at)}</span></div>`).join('')}</div>` : ''}`;
-  $$('[data-filter]').forEach((b) => b.addEventListener('click', () => { store.set('taskFilter', b.dataset.filter); render(); }));
+  $('#taskFilter').addEventListener('change', (e) => { store.set('taskFilter2', e.target.value); render(); });
   $('#showLater')?.addEventListener('click', () => { store.set('showLater', true); render(); });
 }
 
@@ -581,7 +607,7 @@ async function viewTask(id) {
       <div class="meta row small muted" style="gap:10px">
         ${t.due_date ? `<span class="${late ? 'tag late' : ''}">Due ${fmtDay(t.due_date)}</span>` : '<span>Anytime</span>'}
         <span>↻ ${esc(describeRule(t))}</span>
-        <span>👤 ${esc(t.assigned_name || 'Anyone')}</span>
+        <span>👤 ${esc(t.assigned_names || 'Anyone')}</span>
         ${t.priority === 'high' ? '<span class="tag high">High priority</span>' : ''}
         ${!t.due_date && t.rank ? `<span class="tag rank">Rank #${Number(t.rank)}</span>` : ''}
         ${t.est_minutes ? `<span>~${t.est_minutes} min</span>` : ''}
@@ -823,7 +849,16 @@ async function viewTaskForm(id, query) {
         </select><a class="btn" href="#/guide/new">+ New guide</a></div>
         <p class="muted small">Reusable how-to notes (hookup steps, safety). Write once, attach to any task.</p></div>
       <div class="grid2">
-        <div class="field"><label>Assigned to</label><select name="assigned_to">${userOptions(t.assigned_to)}</select></div>
+        <div class="field"><label>Assigned to</label>
+          <div class="assignee-list">${(() => {
+            let ids = [];
+            try { ids = JSON.parse(t.assignee_ids || '[]'); } catch { /* none */ }
+            if (!ids.length && t.assigned_to) ids = [t.assigned_to];
+            return S.users.filter((u) => u.active || ids.includes(u.id)).sort((a, b) => a.name.localeCompare(b.name))
+              .map((u) => `<label class="inline-check"><input type="checkbox" name="assignee" value="${u.id}" ${ids.includes(u.id) ? 'checked' : ''}>
+                ${esc(u.name)}${u.role === 'owner' ? ' <span class="muted small">(owner)</span>' : ''}</label>`).join('');
+          })()}</div>
+          <p class="muted small" style="margin:4px 0 0">Tick one or more people. None ticked = anyone.</p></div>
         <div class="field"><label>Priority</label><select name="priority">
           ${['low', 'normal', 'high'].map((p) => `<option ${p === t.priority ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
       </div>
@@ -899,6 +934,8 @@ async function viewTaskForm(id, query) {
 
   form.addEventListener('submit', guard(async (e) => {
     const d = formData(form);
+    d.assignees = $$('input[name=assignee]:checked', form).map((x) => Number(x.value));
+    delete d.assignee;
     if (form.due_date.disabled) d.due_date = '';
     const p = d.preset;
     d.repeat_on_complete = p === 'continuous';
@@ -1078,7 +1115,7 @@ async function viewProperty(id) {
       const n = pinned.indexOf(t);
       return `<a class="list-link" href="#/task/${t.id}"><div class="card row">
         ${n >= 0 ? `<span class="pin static ${pinClass(t)}">${n + 1}</span>` : ''}
-        <div class="grow"><b>${esc(t.title)}</b><div class="small muted">${t.due_date ? fmtDay(t.due_date) : 'Anytime'} · ${esc(t.assigned_name || 'Anyone')}${t.location_name ? ' · ' + esc(t.location_name) : ''}</div></div></div></a>`;
+        <div class="grow"><b>${esc(t.title)}</b><div class="small muted">${t.due_date ? fmtDay(t.due_date) : 'Anytime'} · ${esc(t.assigned_names || 'Anyone')}${t.location_name ? ' · ' + esc(t.location_name) : ''}</div></div></div></a>`;
     }).join('') || '<p class="muted">No open tasks at this property.</p>'}
     ${isOwner() ? `<div class="row" style="margin-top:12px">
       <button id="photoBtn">${p.has_photo ? 'Replace photo' : 'Upload photo'}</button>

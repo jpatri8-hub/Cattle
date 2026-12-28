@@ -291,3 +291,10 @@ table.compact button.link { min-height: 22px; padding: 0 2px; font-size: .8rem; 
 table.compact tr.sub button.link { min-height: 18px; font-size: .74rem; }
 .done-banner { background: #e3f2e4; color: #1d5a21; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-weight: 600; }
 @media (prefers-color-scheme: dark) { .done-banner { background: #20391f; color: #a5d6a7; } }
+
+/* Task list: person filter and their time by due date. */
+.filter-select { width: auto; min-width: 160px; max-width: 60%; }
+.workload { padding: 10px 12px; margin-top: 10px; }
+.workload table { margin-top: 6px; }
+.late-txt { color: var(--danger); font-weight: 600; }
+.assignee-list { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 0; }
