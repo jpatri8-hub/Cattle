@@ -908,7 +908,7 @@ def export_bulls():
     writer = csv.writer(output)
     writer.writerow([
         "ID", "Brand", "Location", "CED EPD", "Birth Weight EPD",
-        "Availability", "Renter", "Rental Start", "Rental End", "Rental Status",
+        "Availability", "Semen Test Notes", "Renter", "Rental Start", "Rental End", "Rental Status",
     ])
     for b in bulls:
         rental = b.latest_rental
@@ -927,6 +927,7 @@ def export_bulls():
             b.epd.ced if b.epd else "",
             b.epd.birth_weight_epd if b.epd else "",
             "Available" if b.is_rentable_available else (b.rental_unavailable_reason or ""),
+            (b.latest_semen_test.notes or "") if b.latest_semen_test else "",
             rental.customer.name if show_rental else "",
             rental.start_date.isoformat() if show_rental else "",
             rental.end_date.isoformat() if show_rental else "",
