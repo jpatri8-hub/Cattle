@@ -95,6 +95,7 @@ def new_rental():
                 rate=form.rate.data,
                 rate_type=form.rate_type.data,
                 deposit_amount=form.deposit_amount.data,
+                is_yearling=form.is_yearling.data,
                 contract_notes=form.contract_notes.data,
                 created_by_id=current_user.id,
             )
@@ -144,6 +145,7 @@ def edit_rental(rental_id):
             rental.rate = form.rate.data
             rental.rate_type = form.rate_type.data
             rental.deposit_amount = form.deposit_amount.data
+            rental.is_yearling = form.is_yearling.data
             rental.contract_notes = form.contract_notes.data
             db.session.commit()
             flash("Rental updated.", "success")

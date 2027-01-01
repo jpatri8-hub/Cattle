@@ -304,6 +304,17 @@ class Animal(db.Model):
     def is_male_calf(self):
         return self.sex == SEX_MALE and self.animal_type and "Calf" in self.animal_type.name
 
+    @property
+    def is_yearling(self):
+        """A bull in its second year of life (12-23 months old) - still a
+        full "Bull" type (the age-based Bull Calf -> Bull transfer already
+        fired by 12 months), but tracked as its own bucket on the dashboard
+        rather than lumped in with older, more experienced bulls."""
+        if not self.is_bull:
+            return False
+        age = self.age_years_months
+        return age is not None and age[0] == 1
+
     @cached_property
     def last_seen_date(self):
         dates = [c.date_recorded for c in self.last_seen_checks]
@@ -538,6 +549,12 @@ class Rental(db.Model):
     status = db.Column(db.String(20), nullable=False, default=RENTAL_BOOKED)
     contract_notes = db.Column(db.Text)
     return_condition_score = db.Column(db.String(10))  # Good / Slim / Poor
+    # Whether the bull(s) on this rental are yearlings, not mature bulls - set
+    # by hand since a TBD (bull_count-only, no animal picked yet) rental has
+    # no animal record to check age against. Nullable (not NOT NULL) so
+    # db_sync.py's additive-only ADD COLUMN can pick this up automatically on
+    # an existing deployed table - None is treated the same as False.
+    is_yearling = db.Column(db.Boolean, default=False)
 
     created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)

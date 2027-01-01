@@ -5,12 +5,23 @@
 
 <div class="row mb-4">
   <div class="col-md-4">
-    <div class="card card-dashboard p-3 text-center">
-      <div class="text-muted">Bulls Available for Rent</div>
-      <div class="display-6 text-success">{{ bulls_available }}</div>
-      {% if bulls_committed_unassigned %}
-      <div class="small text-muted">+{{ bulls_committed_unassigned }} committed via rentals with no bull assigned yet</div>
-      {% endif %}
+    <div class="card card-dashboard p-3">
+      <div class="row text-center">
+        <div class="col-6 border-end">
+          <div class="text-muted">Bulls Available for Rent</div>
+          <div class="display-6 text-success">{{ bulls_available }}</div>
+          {% if bulls_committed_unassigned %}
+          <div class="small text-muted">+{{ bulls_committed_unassigned }} committed, no bull assigned yet</div>
+          {% endif %}
+        </div>
+        <div class="col-6">
+          <div class="text-muted">Yearlings Available for Rent</div>
+          <div class="display-6 text-success">{{ yearlings_available }}</div>
+          {% if yearlings_committed_unassigned %}
+          <div class="small text-muted">+{{ yearlings_committed_unassigned }} committed, no bull assigned yet</div>
+          {% endif %}
+        </div>
+      </div>
     </div>
   </div>
   <div class="col-md-4">
