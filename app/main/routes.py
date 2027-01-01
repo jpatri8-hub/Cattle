@@ -30,7 +30,9 @@ def dashboard():
         selectinload(Animal.rentals),
         selectinload(Animal.semen_tests),
     ).all()
-    bulls_available = len([a for a in active_animals if a.is_rentable_available])
+    rentable_bulls = [a for a in active_animals if a.is_rentable_available]
+    yearlings_available = len([a for a in rentable_bulls if a.is_yearling])
+    bulls_available = len(rentable_bulls) - yearlings_available
 
     # A calf isn't counted on the farm-wide tallies until she's weaned - a
     # saved calf quality rating is the signal used for that, since it's set
@@ -51,10 +53,14 @@ def dashboard():
     today = date.today()
     soon = today + timedelta(days=14)
 
+    unassigned_rentals = Rental.query.filter(
+        ~Rental.bulls.any(), Rental.status.in_([RENTAL_BOOKED, RENTAL_ACTIVE])
+    ).all()
+    yearlings_committed_unassigned = sum(
+        (r.bull_count or 1) for r in unassigned_rentals if r.is_yearling
+    )
     bulls_committed_unassigned = sum(
-        (r.bull_count or 1) for r in Rental.query.filter(
-            ~Rental.bulls.any(), Rental.status.in_([RENTAL_BOOKED, RENTAL_ACTIVE])
-        ).all()
+        (r.bull_count or 1) for r in unassigned_rentals if not r.is_yearling
     )
 
     upcoming_returns = (
@@ -89,7 +95,9 @@ def dashboard():
         counts_by_type=counts_by_type,
         counts_by_location=counts_by_location,
         bulls_available=bulls_available,
+        yearlings_available=yearlings_available,
         bulls_committed_unassigned=bulls_committed_unassigned,
+        yearlings_committed_unassigned=yearlings_committed_unassigned,
         upcoming_returns=upcoming_returns,
         upcoming_bookings=upcoming_bookings,
         overdue_vaccines=overdue_vaccines,

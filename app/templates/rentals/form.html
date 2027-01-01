@@ -29,6 +29,10 @@
     <div class="col-md-4 mb-3">{{ form.rate.label(class="form-label") }} {{ form.rate(class="form-control") }}</div>
     <div class="col-md-4 mb-3">{{ form.deposit_amount.label(class="form-label") }} {{ form.deposit_amount(class="form-control") }}</div>
 
+    <div class="col-12 mb-3 form-check">
+      {{ form.is_yearling(class="form-check-input") }} {{ form.is_yearling.label(class="form-check-label") }}
+    </div>
+
     <div class="col-12 mb-3">{{ form.contract_notes.label(class="form-label") }} {{ form.contract_notes(class="form-control", rows=4) }}</div>
   </div>
   {{ form.submit(class="btn btn-success") }}

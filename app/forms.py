@@ -226,6 +226,7 @@ class RentalForm(FlaskForm):
     rate = DecimalField("Rate (per bull)", validators=[Optional()], places=2)
     rate_type = SelectField("Rate Type", choices=[("flat", "Flat Fee"), ("daily", "Per Day")])
     deposit_amount = DecimalField("Deposit Amount", validators=[Optional()], places=2)
+    is_yearling = BooleanField("This will be a yearling bull (not a mature bull)", validators=[Optional()])
     contract_notes = TextAreaField("Contract Notes / Terms", validators=[Optional()])
     submit = SubmitField("Book Rental")
 

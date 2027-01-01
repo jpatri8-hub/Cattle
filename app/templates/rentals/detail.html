@@ -30,6 +30,7 @@
           {% else %}
             {{ rental.display_bull }} <small class="text-muted">- not yet decided</small>
           {% endif %}
+          {% if rental.is_yearling %}<span class="badge bg-warning text-dark">Yearling</span>{% endif %}
         </td></tr>
         <tr><th>Customer</th><td>{% if current_user.is_owner %}<a href="{{ url_for('sales.view_buyer', buyer_id=rental.customer_id) }}">{{ rental.customer.name }}</a>{% else %}{{ rental.customer.name }}{% endif %}</td></tr>
         <tr><th>Phone</th><td>{{ rental.customer.phone or "-" }}</td></tr>
